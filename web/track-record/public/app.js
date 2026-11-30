@@ -35,6 +35,7 @@
     const rows = d.recent || [];
     $("empty").hidden = rows.length > 0;
     $("recent").hidden = rows.length === 0;
+    $("recent").parentElement.hidden = rows.length === 0;   // no empty bordered box
     const body = $("recent").querySelector("tbody");
     for (const r of rows) {
       const tr = document.createElement("tr");

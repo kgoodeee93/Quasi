@@ -135,7 +135,7 @@ and filtered spam tokens.
 ## Test
 
 ```bash
-python3 -m pytest -q        # -> 16 passed, all HTTP mocked (Moby too)
+python3 -m pytest -q        # -> 18 passed, all HTTP mocked (Moby too)
 ```
 
 ## Run (human path)
