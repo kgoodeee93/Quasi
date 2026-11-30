@@ -52,7 +52,11 @@ the stop climbs to breakeven, then 2x, then 4x. Stops wait for a closed 1-minute
     stop on the live price at −50% (rugs don't wait for a candle close), and a `PAUSE` file.
 11. **~500k chart requests a month** for stop confirmation (3 positions × every 15s). The bot now
     builds its 1-minute closes from its own price checks.
-12. Smaller: Telegram HTML is escaped (a `<` in a token name or error used to drop the message),
+12. **A fast pump sold everything at TP1.** After a take-profit raised the stop to breakeven, the
+    stop was checked against the minute that closed *before* the spike (just under entry), so the
+    rest of the bag was dumped the moment TP1 filled. A raised stop now waits for a minute that
+    closes after the take-profit.
+13. Smaller: Telegram HTML is escaped (a `<` in a token name or error used to drop the message),
     the RPC URL and bot token are kept out of error logs, and one bad position no longer stops the
     others' stops.
 

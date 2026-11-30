@@ -78,7 +78,11 @@ class FeedSource:
     """Reads the feed's SQLite database read-only. The feed writes; the bot never does."""
 
     def __init__(self, path):
-        self.uri = Path(path).resolve().as_uri() + "?mode=ro"
+        self.path = Path(path).resolve()
+        self.uri = self.path.as_uri() + "?mode=ro"
+
+    def exists(self):
+        return self.path.exists()
 
     def _query(self, sql, args=()):
         try:

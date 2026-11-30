@@ -66,6 +66,9 @@ class FakeFeed:
     def alerts_after(self, last_id):
         return [a for a in self.alerts if a["id"] > last_id]
 
+    def exists(self):
+        return True
+
 
 def alert(i, mint, at):
     return {"id": i, "mint": mint, "symbol": "MEME", "at": datetime.fromtimestamp(at, timezone.utc).isoformat()}
@@ -395,3 +398,46 @@ def test_loads_the_original_positions_json(env):
         "high_water": 1.0, "tp_hits": [], "sl1_done": False}}))
     b = make()
     assert b.positions[MINT].symbol == "OLD" and MINT in b.traded
+
+
+def test_a_fast_spike_takes_tp1_without_dumping_the_rest(env):
+    """The minute before a spike closes below entry; the take-profit raises the stop to breakeven.
+    That old close must not confirm the new stop, or TP1 would sell everything."""
+    clock = Clock(1_800_000_000.0)
+    b = make(clock=clock)
+    pos = open_via_feed(b, clock)
+    e = pos.entry_price
+    b.manage(pos, e * 0.99)                 # minute 0 ends just under entry (normal right after a buy)
+    clock.t += 60
+    b.manage(pos, e * 2.1)                  # minute 1: spike, TP1
+    assert pos.tp_hits == [0] and MINT in b.positions
+    assert pos.tokens_remaining == pos.tokens_total - int(pos.tokens_total * 0.15)
+    clock.t += 60
+    b.manage(pos, e * 1.5)                  # minute 1 closed at 2.1x: above breakeven, hold
+    assert MINT in b.positions
+    clock.t += 60
+    b.manage(pos, e * 0.95)                 # minute 2 closed at 1.5x: still above breakeven
+    assert MINT in b.positions
+    clock.t += 60
+    b.manage(pos, e * 0.95)                 # minute 3 closed at 0.95x: breakeven stop
+    assert MINT not in b.positions
+
+
+def test_a_feed_database_created_after_the_bot_starts_loses_no_alert(env, tmp_path):
+    """On a fresh VM both services start together; the bot's first scan can come before the feed
+    has created its database. Its first alerts must still be bought."""
+    from clients import FeedSource
+    db = tmp_path / "late-feed.db"
+    clock = Clock()
+    b = make(feed=FeedSource(str(db)), clock=clock)
+    b.jup.px[MINT] = 0.00002
+    b.scan()                                 # no database yet
+    assert b.feed_last_id == 0
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE signals (id INTEGER PRIMARY KEY, kind TEXT, mint TEXT, symbol TEXT, at TEXT, price REAL)")
+    con.execute("INSERT INTO signals (kind, mint, symbol, at, price) VALUES ('alert', ?, 'NEW', ?, 1)",
+                (MINT, datetime.fromtimestamp(clock(), timezone.utc).isoformat()))
+    con.commit()
+    con.close()
+    b.scan()
+    assert MINT in b.positions

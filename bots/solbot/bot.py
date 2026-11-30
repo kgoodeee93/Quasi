@@ -58,6 +58,7 @@ class Position:
     cost_sol: float = 0.0       # SOL spent on the entry
     proceeds_sol: float = 0.0   # SOL received from sells so far
     opened_at: float = 0.0
+    stop_raised_at: float = 0.0  # when a take-profit last raised the stop (closes before it don't count)
 
     def highest_tp(self):
         return max(self.tp_hits) + 1 if self.tp_hits else 0  # 1-based, 0 = none
@@ -75,17 +76,21 @@ class MinuteCloses:
 
     def __init__(self):
         self._current = {}   # mint -> (minute, last price seen in it)
-        self._closed = {}    # mint -> close of the most recent finished minute
+        self._closed = {}    # mint -> (minute, close) of the most recent finished minute
 
     def record(self, mint, price, now):
         minute = int(now // 60)
         cur = self._current.get(mint)
         if cur and cur[0] != minute:
-            self._closed[mint] = cur[1]
+            self._closed[mint] = cur
         self._current[mint] = (minute, price)
 
-    def last_close(self, mint):
-        return self._closed.get(mint)
+    def last_close(self, mint, since=0.0):
+        """Close of the most recent finished minute, if that minute ended after `since`."""
+        closed = self._closed.get(mint)
+        if closed and (closed[0] + 1) * 60 > since:
+            return closed[1]
+        return None
 
     def forget(self, mint):
         self._current.pop(mint, None)
@@ -448,12 +453,17 @@ class Bot:
                 if mult >= tp["mult"]:
                     if self.sell(pos, tp["sell_pct"], f"TP{i + 1} @ {tp['mult']}x", live_price):
                         pos.tp_hits.append(i)
+                        pos.stop_raised_at = self.now()
                     else:
                         break  # failed: retry this TP next tick before any higher one
 
             # --- stops (confirm on a closed 1m close, not a wick) ---
-            close = self.closes.last_close(pos.mint) if config.STOP_CONFIRM_1M_CLOSE else None
-            confirm = close if close is not None else live_price
+            # A stop a take-profit just raised is only confirmed by a minute that closes after that
+            # take-profit: the close from before a spike sits below the new stop and would dump the
+            # rest of the bag the moment TP1 fills.
+            close = (self.closes.last_close(pos.mint, pos.stop_raised_at)
+                     if config.STOP_CONFIRM_1M_CLOSE else live_price)
+            confirm = close if close is not None or pos.highest_tp() else live_price
             if pos.tokens_remaining > 0 and pos.highest_tp() == 0:
                 # BEFORE TP1: two-step early-weakness stop, flat by SL2
                 sl1, sl2 = config.EARLY_STOPS
@@ -469,7 +479,7 @@ class Bot:
                 stop_price = pos.entry_price * stop_mult
                 if config.TRAIL_RUNNER and tp >= 3:
                     stop_price = max(stop_price, pos.high_water * (1 - config.TRAIL_PCT))
-                if confirm <= stop_price:
+                if confirm is not None and confirm <= stop_price:
                     tag = "trail" if (config.TRAIL_RUNNER and tp >= 3) else f"lock {stop_mult}x"
                     self.sell(pos, 1.0, f"ratchet stop ({tag})", live_price)
 
@@ -515,7 +525,12 @@ class Bot:
         if self.feed_last_id is None:
             last = self.feed.last_alert_id()
             if last is None:
-                return  # the feed hasn't created its database yet
+                if not self.feed.exists():
+                    # The feed hasn't created its database yet (the two services start together), so
+                    # no alert can predate the bot: start from zero rather than skip the first ones.
+                    self.feed_last_id = 0
+                    self._save_state()
+                return
             self.feed_last_id = last  # start from now: never buy alerts from before the bot started
             self._save_state()
             return
