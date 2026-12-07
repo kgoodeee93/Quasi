@@ -1,0 +1,18 @@
+{
+  "name": "track-record",
+  "version": "1.0.0",
+  "description": "The public page for selling the sniper feed: every alert, what the price did next, and what the trading bot's exits would have made. Alerts show up here 24 hours after they're sent (subscribers pay for the real-time ones); nothing is removed, losers included.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@vercel/speed-insights": "^2.1.1"
+  }
+}
