@@ -1,0 +1,3 @@
+# Agent tooling and tests: not part of the deployed site.
+.claude/
+tests/
